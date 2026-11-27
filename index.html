@@ -61,6 +61,7 @@
     background:#000; border-radius:28px; padding:22px 22px 18px; margin:0 0 16px;
     box-shadow:0 20px 40px rgba(0,0,0,.18); color:#e8fff1;
   }
+  @media (prefers-color-scheme: dark) { .lens { border:.5px solid #2c2c2e; box-shadow:none; } }
   .lens-top { display:flex; justify-content:space-between; font-size:11px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:#6b7a72; margin-bottom:14px; }
   #preview { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:17px; line-height:1.45; min-height:74px; white-space:pre-wrap; word-break:break-word; color:#b8ffd6; }
   #interim { color:#6b7a72; font-size:14px; min-height:18px; margin-top:6px; }
@@ -374,8 +375,9 @@ async function doSend(text) {
     const bytes = new TextEncoder().encode(text + '\n');
     for (let i = 0; i < bytes.length; i += CHUNK) {
       const part = bytes.slice(i, i + CHUNK);
-      if (rxChar.writeValueWithResponse) await rxChar.writeValueWithResponse(part);
-      else await rxChar.writeValue(part);
+      const w = rxChar.writeValueWithResponse ? rxChar.writeValueWithResponse(part) : rxChar.writeValue(part);
+      // если Bluetooth завис — не ждём вечно, иначе следующие фразы не уйдут
+      await Promise.race([w, new Promise((_, rej) => setTimeout(() => rej(new Error('таймаут Bluetooth')), 3000))]);
     }
     lastSentText = text;
   } catch (e) {
@@ -406,14 +408,31 @@ async function translate(text, src, dst) {
 }
 
 // ---- Распознавание речи ----
-function startListening() {
-  if (!SR) return;
-  recognition = new SR();
-  recognition.lang = $('srcLang').value;
-  recognition.continuous = true;
-  recognition.interimResults = true;
+// На телефоне микрофон может слушать только что-то одно: субтитры ИЛИ важные звуки
+const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+let recRestartTimer = null, recWatchdog = null, recActive = false, soundsPausedForSubs = false;
 
-  recognition.onresult = async (ev) => {
+function scheduleRestart(ms) {
+  clearTimeout(recRestartTimer);
+  recRestartTimer = setTimeout(spawnRecognition, ms);
+}
+
+// Каждый перезапуск — новый объект распознавания (на Android старый часто «залипает»)
+function spawnRecognition() {
+  if (!listening || asking) return;
+  if (recognition) {
+    recognition.onend = recognition.onerror = recognition.onresult = recognition.onstart = null;
+    try { recognition.abort(); } catch (_) {}
+  }
+  const rec = new SR();
+  recognition = rec;
+  rec.lang = $('srcLang').value;
+  rec.continuous = true;
+  rec.interimResults = true;
+
+  rec.onstart = () => { recActive = true; $('micStatus').textContent = 'Слушаю (' + rec.lang + ')…'; };
+
+  rec.onresult = async (ev) => {
     let interim = '', finals = [];
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
       const r = ev.results[i];
@@ -424,39 +443,70 @@ function startListening() {
     checkName(interim + ' ' + finals.join(' '));
 
     const dst = $('dstLang').value;
-    // Без перевода — показываем речь «вживую», пока человек говорит
     if (!dst && interim && Date.now() - lastInterimSent > INTERIM_MS) {
       lastInterimSent = Date.now();
       sendText(interim);
     }
     for (const f of finals) {
-      const out = await translate(f.trim(), recognition.lang, dst);
+      const out = await translate(f.trim(), rec.lang, dst);
       sendText(out);
       log((dst ? '[' + dst + '] ' : '') + out);
     }
   };
 
-  recognition.onerror = (e) => {
-    $('micStatus').textContent = 'Ошибка микрофона: ' + e.error;
-    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stopListening();
+  rec.onerror = (e) => {
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+      $('micStatus').textContent = 'Нет доступа к микрофону — разреши его в настройках сайта';
+      stopListening();
+      return;
+    }
+    if (e.error === 'no-speech' || e.error === 'aborted') return;   // обычное дело, просто перезапустимся
+    if (e.error === 'network') $('micStatus').textContent = 'Нет интернета — распознавание речи работает через Google';
+    else if (e.error === 'audio-capture') $('micStatus').textContent = 'Микрофон занят другой программой';
+    else $('micStatus').textContent = 'Ошибка микрофона: ' + e.error + ' — перезапускаю…';
   };
-  // Chrome сам останавливает распознавание через какое-то время — перезапускаем
-  recognition.onend = () => { if (listening) { try { recognition.start(); } catch (_) {} } };
 
-  recognition.start();
+  rec.onend = () => {
+    recActive = false;
+    if (listening && recognition === rec) scheduleRestart(300);
+  };
+
+  try { rec.start(); }
+  catch (e) { recActive = false; scheduleRestart(1000); }
+}
+
+function startListening() {
+  if (!SR) return;
+  // На телефоне на время субтитров ставим «важные звуки» на паузу, иначе микрофон занят
+  if (IS_MOBILE && soundOn) {
+    stopSounds();
+    soundsPausedForSubs = true;
+    $('soundStatus').textContent = 'На паузе: на телефоне микрофон сейчас занят субтитрами';
+  }
   listening = true;
-  $('btnMic').classList.add('on');
   $('btnMic').textContent = 'Выключить'; $('btnMic').classList.add('on');
-  $('micStatus').textContent = 'Слушаю (' + recognition.lang + ')…';
+  $('micStatus').textContent = 'Включаю микрофон…';
+  spawnRecognition();
+  // Сторож: если распознавание тихо умерло — поднимаем снова
+  clearInterval(recWatchdog);
+  recWatchdog = setInterval(() => {
+    if (listening && !asking && !recActive) spawnRecognition();
+  }, 4000);
 }
 
 function stopListening() {
   listening = false;
-  if (recognition) recognition.stop();
-  $('btnMic').classList.remove('on');
+  recActive = false;
+  clearTimeout(recRestartTimer);
+  clearInterval(recWatchdog);
+  if (recognition) { try { recognition.abort(); } catch (_) {} }
   $('btnMic').textContent = 'Включить'; $('btnMic').classList.remove('on');
   $('micStatus').textContent = 'Микрофон выключен';
   $('interim').textContent = '';
+  if (soundsPausedForSubs && !asking) {
+    soundsPausedForSubs = false;
+    if (load('soundsOn') === '1') startSounds();
+  }
 }
 
 $('btnMic').onclick = () => {
@@ -650,6 +700,8 @@ async function startAsk() {
   asking = true;
 
   await releaseSubtitleMic();
+  let soundsWereOn = false;
+  if (IS_MOBILE && soundOn) { soundsWereOn = true; stopSounds(); }
 
   $('btnAsk').textContent = 'Готово — я договорил'; $('btnAsk').classList.add('on');
   $('aiStatus').textContent = 'Слушаю вопрос… говори громко и чётко';
@@ -704,6 +756,7 @@ async function startAsk() {
     }
     asking = false;
     if (load('subsOn') === '1' && !listening) setTimeout(startListening, 300);
+    else if (soundsWereOn) setTimeout(startSounds, 300);
   };
 
   try { rec.start(); }
@@ -811,7 +864,15 @@ function stopSounds() {
 
 $('btnSounds').onclick = () => {
   if (soundOn) { store('soundsOn', ''); stopSounds(); $('soundStatus').textContent = 'Выключено'; }
-  else { store('soundsOn', '1'); startSounds(); keepAwake(); }
+  else {
+    store('soundsOn', '1');
+    if (IS_MOBILE && listening) {
+      soundsPausedForSubs = true;
+      $('soundStatus').textContent = 'Включатся сами, когда выключишь субтитры: на телефоне микрофон один';
+      return;
+    }
+    startSounds(); keepAwake();
+  }
 };
 
 // =================== «Тебя зовут» ===================
@@ -866,7 +927,10 @@ async function resumeAll() {
     if (!ok) await connect();            // покажет список устройств — выбери HUD-Subs
   }
   if (load('subsOn') === '1' && !listening) startListening();
-  if (load('soundsOn') === '1' && !soundOn) startSounds();
+  if (load('soundsOn') === '1' && !soundOn) {
+    if (IS_MOBILE && listening) { soundsPausedForSubs = true; $('soundStatus').textContent = 'На паузе: на телефоне микрофон сейчас занят субтитрами'; }
+    else startSounds();
+  }
   keepAwake();
 }
 $('btnResume').onclick = resumeAll;

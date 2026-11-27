@@ -1,5 +1,5 @@
 // Service worker: страница открывается даже при плохом интернете (распознаванию и ИИ интернет всё равно нужен)
-const CACHE = 'dybyskoz-v3';
+const CACHE = 'dybyskoz-v4';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', e => {
