@@ -3,143 +3,148 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>HUD-Subs</title>
+<title>DybysKoz</title>
 <link rel="manifest" href="manifest.webmanifest">
-<meta name="theme-color" content="#000000">
+<meta name="theme-color" content="#f5f5f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="color-scheme" content="light dark">
 <link rel="icon" href="icon-192.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="DybysKoz">
 <style>
   :root {
-    --bg:#000; --card:#1c1c1e; --card2:#2c2c2e; --sep:rgba(84,84,88,.45);
-    --text:#f5f5f7; --muted:#8e8e93; --muted2:#636366;
-    --blue:#0a84ff; --green:#30d158; --red:#ff453a; --orange:#ff9f0a; --purple:#bf5af2; --indigo:#5e5ce6;
-    --grad:linear-gradient(135deg,#0a84ff 0%,#5e5ce6 55%,#bf5af2 100%);
-    --accent:var(--green); --warn:var(--red);
-    --r:22px;
+    --bg:#f5f5f7; --card:#ffffff; --field:#f2f2f7; --sep:rgba(60,60,67,.14);
+    --text:#1d1d1f; --muted:#6e6e73; --muted2:#aeaeb2;
+    --accent:#0071e3; --accent-soft:rgba(0,113,227,.1); --ok:#34c759; --danger:#ff3b30; --danger-soft:rgba(255,59,48,.1);
+    --shadow:0 1px 2px rgba(0,0,0,.04), 0 8px 24px rgba(0,0,0,.06);
+    --warn:var(--danger);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#000; --card:#1c1c1e; --field:#2c2c2e; --sep:rgba(84,84,88,.5);
+      --text:#f5f5f7; --muted:#98989d; --muted2:#636366;
+      --accent:#0a84ff; --accent-soft:rgba(10,132,255,.16); --ok:#30d158; --danger:#ff453a; --danger-soft:rgba(255,69,58,.16);
+      --shadow:none;
+    }
   }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
-  html { background:var(--bg); }
+  html, body { background:var(--bg); }
   body {
-    margin:0; color:var(--text); background:var(--bg);
+    margin:0; color:var(--text);
     font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Inter","Segoe UI",Roboto,system-ui,sans-serif;
-    -webkit-font-smoothing:antialiased; letter-spacing:-.01em;
+    -webkit-font-smoothing:antialiased; letter-spacing:-.012em; line-height:1.4;
   }
-  main { max-width:600px; margin:0 auto; padding:0 16px calc(40px + env(safe-area-inset-bottom)); }
+  main { max-width:620px; margin:0 auto; padding:0 20px calc(48px + env(safe-area-inset-bottom)); }
 
-  /* Шапка со стеклом */
   .top {
-    position:sticky; top:0; z-index:10; margin:0 -16px 6px; padding:calc(14px + env(safe-area-inset-top)) 20px 12px;
-    background:rgba(0,0,0,.72); backdrop-filter:saturate(180%) blur(20px); -webkit-backdrop-filter:saturate(180%) blur(20px);
-    border-bottom:.5px solid var(--sep); display:flex; align-items:center; justify-content:space-between; gap:10px;
+    position:sticky; top:0; z-index:10; margin:0 -20px; padding:calc(12px + env(safe-area-inset-top)) 20px 12px;
+    display:flex; align-items:center; justify-content:space-between;
+    background:color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter:saturate(180%) blur(20px); -webkit-backdrop-filter:saturate(180%) blur(20px);
   }
-  .brand { display:flex; align-items:center; gap:10px; }
-  .brand img { width:34px; height:34px; border-radius:9px; }
-  .brand b { font-size:17px; font-weight:600; letter-spacing:-.02em; }
+  .wordmark { font-size:19px; font-weight:700; letter-spacing:-.03em; }
+  .wordmark span { color:var(--accent); }
   .pill {
-    display:inline-flex; align-items:center; gap:7px; padding:7px 12px; border-radius:999px;
-    background:var(--card2); font-size:13px; color:var(--muted); max-width:58%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    display:inline-flex; align-items:center; gap:7px; padding:6px 12px; border-radius:999px;
+    background:var(--card); box-shadow:var(--shadow); font-size:13px; color:var(--muted);
+    max-width:60%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   }
-  .dot { width:8px; height:8px; border-radius:50%; background:var(--muted2); flex:none; }
-  .dot.ok { background:var(--green); box-shadow:0 0 0 4px rgba(48,209,88,.18); }
+  .dot { width:7px; height:7px; border-radius:50%; background:var(--muted2); flex:none; }
+  .dot.ok { background:var(--ok); }
 
-  h1 { font-size:34px; font-weight:700; letter-spacing:-.03em; margin:18px 4px 2px; }
-  .sub { color:var(--muted); font-size:15px; margin:0 4px 20px; }
+  .hero { text-align:center; padding:28px 0 22px; }
+  .hero h1 { font-size:40px; line-height:1.08; font-weight:700; letter-spacing:-.035em; margin:0; }
+  .hero p { font-size:17px; color:var(--muted); margin:10px auto 0; max-width:340px; }
 
-  /* Экран очков */
-  .hud {
-    position:relative; border-radius:var(--r); padding:18px; margin-bottom:12px; overflow:hidden;
-    background:radial-gradient(120% 140% at 0% 0%, #0f2a20 0%, #050806 55%, #000 100%);
-    border:.5px solid rgba(48,209,88,.25);
+  .lens {
+    background:#000; border-radius:28px; padding:22px 22px 18px; margin:0 0 16px;
+    box-shadow:0 20px 40px rgba(0,0,0,.18); color:#e8fff1;
   }
-  .hud-label { font-size:12px; font-weight:600; text-transform:uppercase; letter-spacing:.08em; color:rgba(48,209,88,.75); margin-bottom:10px; display:flex; justify-content:space-between; }
-  #preview {
-    font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; color:#7dffb2; font-size:17px; line-height:1.4;
-    min-height:76px; white-space:pre-wrap; word-break:break-word; text-shadow:0 0 12px rgba(48,209,88,.55);
-  }
-  #interim { color:var(--muted); font-size:14px; min-height:18px; margin-top:8px; }
+  .lens-top { display:flex; justify-content:space-between; font-size:11px; font-weight:600; letter-spacing:.12em; text-transform:uppercase; color:#6b7a72; margin-bottom:14px; }
+  #preview { font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-size:17px; line-height:1.45; min-height:74px; white-space:pre-wrap; word-break:break-word; color:#b8ffd6; }
+  #interim { color:#6b7a72; font-size:14px; min-height:18px; margin-top:6px; }
 
-  /* Секции в стиле настроек */
-  .section-title { font-size:13px; font-weight:400; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); margin:26px 20px 8px; }
-  .card { background:var(--card); border-radius:var(--r); padding:16px; margin-bottom:10px; }
-  .card-head { display:flex; align-items:center; gap:12px; margin-bottom:14px; }
-  .ico { width:30px; height:30px; border-radius:8px; display:grid; place-items:center; font-size:16px; flex:none; }
-  .card-head h2 { font-size:17px; font-weight:600; margin:0; letter-spacing:-.02em; }
-  .card-head p { margin:2px 0 0; font-size:13px; color:var(--muted); }
+  button {
+    border:0; border-radius:999px; padding:15px 22px; font:inherit; font-size:17px; font-weight:600;
+    cursor:pointer; width:100%; transition:transform .12s ease, opacity .2s, background .2s;
+    background:var(--accent); color:#fff;
+  }
+  button:active { transform:scale(.98); opacity:.9; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  .btn-soft { background:var(--accent-soft); color:var(--accent); }
+  .btn-gray { background:var(--field); color:var(--text); }
+  .btn-small { width:auto; padding:8px 16px; font-size:15px; flex:none; }
+  .on { background:var(--danger-soft) !important; color:var(--danger) !important; }
+  #btnConnect { margin-bottom:6px; }
+
+  .group-title { font-size:22px; font-weight:700; letter-spacing:-.025em; margin:34px 4px 12px; }
+  .card { background:var(--card); border-radius:20px; padding:18px; margin-bottom:12px; box-shadow:var(--shadow); }
+  .head { display:flex; align-items:center; gap:14px; }
+  .head .txt { flex:1; min-width:0; }
+  .head h2 { font-size:17px; font-weight:600; margin:0; letter-spacing:-.02em; }
+  .head p { font-size:14px; color:var(--muted); margin:2px 0 0; }
+  .icon { width:40px; height:40px; border-radius:12px; background:var(--accent-soft); display:grid; place-items:center; flex:none; }
+  .icon svg { width:22px; height:22px; fill:none; stroke:var(--accent); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .divider { height:.5px; background:var(--sep); margin:16px 0; }
 
   .row { display:flex; gap:10px; flex-wrap:wrap; }
-  .col { flex:1; min-width:140px; }
-  label { font-size:13px; color:var(--muted); display:block; margin:0 4px 6px; }
+  .col { flex:1; min-width:130px; }
+  label { font-size:13px; color:var(--muted); display:block; margin:0 2px 6px; }
   select, input {
-    width:100%; padding:12px 14px; border-radius:12px; border:0; outline:0;
-    background:var(--card2); color:var(--text); font:inherit; font-size:16px; appearance:none; -webkit-appearance:none;
+    width:100%; padding:13px 14px; border-radius:12px; border:0; outline:0;
+    background:var(--field); color:var(--text); font:inherit; font-size:16px; appearance:none; -webkit-appearance:none;
   }
   select { background-image:linear-gradient(45deg,transparent 50%,var(--muted) 50%),linear-gradient(135deg,var(--muted) 50%,transparent 50%);
     background-position:calc(100% - 18px) 52%, calc(100% - 13px) 52%; background-size:5px 5px; background-repeat:no-repeat; padding-right:34px; }
-  input:focus, select:focus { box-shadow:0 0 0 3px rgba(10,132,255,.45); }
+  input:focus, select:focus { box-shadow:0 0 0 3px var(--accent-soft); }
   input::placeholder { color:var(--muted2); }
 
-  /* Кнопки */
-  button {
-    border:0; border-radius:14px; padding:15px 18px; font:inherit; font-size:17px; font-weight:600; letter-spacing:-.01em;
-    cursor:pointer; width:100%; transition:transform .12s ease, opacity .2s ease, filter .2s ease; color:#fff;
-  }
-  button:active { transform:scale(.98); }
-  button:disabled { opacity:.4; cursor:not-allowed; }
-  .btn-primary { background:var(--grad); box-shadow:0 8px 24px rgba(94,92,230,.35); }
-  .btn-tint { background:rgba(10,132,255,.16); color:var(--blue); }
-  .btn-green { background:rgba(48,209,88,.16); color:var(--green); }
-  .btn-orange { background:rgba(255,159,10,.16); color:var(--orange); }
-  .btn-purple { background:rgba(191,90,242,.16); color:var(--purple); }
-  .btn-gray { background:var(--card2); color:var(--text); }
-  #btnMic { margin-top:12px; }
-  #btnMic.on, #btnSounds.on { background:rgba(255,69,58,.18); color:var(--red); }
-
-  .status { font-size:13px; color:var(--muted); margin:10px 4px 0; line-height:1.4; }
+  .status { font-size:13px; color:var(--muted); margin:10px 2px 0; }
   .manual { display:flex; gap:8px; margin-top:12px; }
   .manual input { flex:1; }
-  .manual button { width:auto; padding:12px 16px; font-size:15px; white-space:nowrap; }
-  details { margin-top:14px; border-top:.5px solid var(--sep); padding-top:12px; }
-  summary { cursor:pointer; color:var(--blue); font-size:15px; list-style:none; }
-  summary::-webkit-details-marker { display:none; }
-  summary::after { content:" ›"; }
-  details[open] summary::after { content:" ˅"; }
-  #log { font-size:12px; color:var(--muted); max-height:160px; overflow:auto; line-height:1.6; }
-  #log div { padding:4px 0; border-bottom:.5px solid var(--sep); }
-  .warn { color:var(--red); font-size:14px; }
-  .banner { margin-bottom:10px; }
-  footer { text-align:center; color:var(--muted2); font-size:12px; margin-top:28px; }
+  .manual button { width:auto; padding:12px 18px; font-size:15px; }
+  details summary { cursor:pointer; color:var(--accent); font-size:15px; list-style:none; margin-top:14px; }
+  details summary::-webkit-details-marker { display:none; }
+  #log { font-size:12px; color:var(--muted); max-height:150px; overflow:auto; margin-top:12px; }
+  #log div { padding:5px 0; border-top:.5px solid var(--sep); }
+  .warn { color:var(--danger); font-size:14px; }
+  .banner { margin-bottom:12px; }
+  footer { text-align:center; color:var(--muted2); font-size:12px; margin-top:32px; }
 </style>
 </head>
 <body>
 <main>
   <header class="top">
-    <div class="brand"><img src="icon-192.png" alt=""><b>HUD-Subs</b></div>
+    <div class="wordmark">Dybys<span>Koz</span></div>
     <div class="pill"><span id="bleDot" class="dot"></span><span id="bleStatus">Не подключено</span></div>
   </header>
 
-  <h1>Слышать глазами</h1>
-  <div class="sub">Речь, звуки и ИИ — прямо на линзе очков.</div>
+  <section class="hero">
+    <h1>Дыбысты<br>көзбен көр.</h1>
+    <p>Речь, важные звуки и ИИ — прямо на линзе очков.</p>
+  </section>
 
   <div id="support" class="card warn" style="display:none"></div>
-  <button id="btnInstall" class="btn-primary banner" style="display:none">Установить приложение</button>
-  <button id="btnResume" class="btn-green banner" style="display:none">▶ Продолжить — включить всё как было</button>
-  <div id="awakeNote" class="status" style="margin:-2px 4px 10px"></div>
+  <button id="btnInstall" class="banner" style="display:none">Установить DybysKoz</button>
+  <button id="btnResume" class="btn-soft banner" style="display:none">Продолжить — включить всё как было</button>
+  <div id="awakeNote" class="status" style="margin:-4px 2px 12px;text-align:center"></div>
 
-  <div class="hud">
-    <div class="hud-label"><span>Экран очков</span><span>128×64</span></div>
+  <div class="lens">
+    <div class="lens-top"><span>На линзе</span><span>OLED 128×64</span></div>
     <div id="preview">—</div>
     <div id="interim"></div>
   </div>
-  <button id="btnConnect" class="btn-primary">Подключиться к очкам</button>
+  <button id="btnConnect">Подключиться к очкам</button>
 
-  <div class="section-title">Субтитры</div>
+  <div class="group-title">Слушать</div>
   <div class="card">
-    <div class="card-head">
-      <div class="ico" style="background:var(--green)">💬</div>
-      <div><h2>Живые субтитры</h2><p>Распознавание речи и перевод</p></div>
+    <div class="head">
+      <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg></div>
+      <div class="txt"><h2>Субтитры</h2><p>Речь вокруг — текстом на линзе</p></div>
+      <button id="btnMic" class="btn-soft btn-small">Включить</button>
     </div>
+    <div class="divider"></div>
     <div class="row">
       <div class="col">
         <label for="srcLang">Язык речи</label>
@@ -161,38 +166,38 @@
         </select>
       </div>
     </div>
-    <button id="btnMic" class="btn-green">🎤 Начать слушать</button>
     <div class="status" id="micStatus">Микрофон выключен</div>
   </div>
 
-  <div class="section-title">Оповещения</div>
   <div class="card">
-    <div class="card-head">
-      <div class="ico" style="background:var(--orange)">🔔</div>
-      <div><h2>Важные звуки</h2><p>Работает прямо на телефоне</p></div>
+    <div class="head">
+      <div class="icon"><svg viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15L6 16z"/><path d="M10 20a2 2 0 0 0 4 0"/></svg></div>
+      <div class="txt"><h2>Важные звуки</h2><p>Сирена, сигнал машины, звонок, стук</p></div>
+      <button id="btnSounds" class="btn-soft btn-small">Включить</button>
     </div>
-    <button id="btnSounds" class="btn-orange">🔊 Включить распознавание звуков</button>
-    <div class="status" id="soundStatus">Сигнал машины, сирена, тревога, звонок и стук в дверь, плач ребёнка, лай собаки</div>
+    <div class="status" id="soundStatus">Также: тревога, плач ребёнка, крик, разбитое стекло, лай</div>
     <div class="status" id="soundNow" style="font-family:ui-monospace,'SF Mono',Menlo,monospace"></div>
   </div>
+
   <div class="card">
-    <div class="card-head">
-      <div class="ico" style="background:var(--blue)">👋</div>
-      <div><h2>Тебя зовут</h2><p>Оповещение, когда звучит твоё имя</p></div>
+    <div class="head">
+      <div class="icon"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></div>
+      <div class="txt"><h2>Тебя зовут</h2><p>Оповещение, когда звучит твоё имя</p></div>
     </div>
-    <label for="myName">Твоё имя — можно несколько вариантов через запятую</label>
-    <input id="myName" placeholder="Например: Айдос, Айдосик, Aidos">
-    <div class="status">Работает, пока включены субтитры. ИИ тоже будет знать твоё имя.</div>
+    <div class="divider"></div>
+    <label for="myName">Имя и его варианты, через запятую</label>
+    <input id="myName" placeholder="Айдос, Айдосик, Aidos">
   </div>
 
-  <div class="section-title">Ассистент</div>
+  <div class="group-title">Спросить</div>
   <div class="card">
-    <div class="card-head">
-      <div class="ico" style="background:var(--grad)">✨</div>
-      <div><h2>ИИ-помощник</h2><p>Короткие ответы прямо на линзе</p></div>
+    <div class="head">
+      <div class="icon"><svg viewBox="0 0 24 24"><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z"/></svg></div>
+      <div class="txt"><h2>ИИ-помощник</h2><p>Короткие ответы прямо на линзе</p></div>
     </div>
-    <button id="btnAsk" class="btn-purple">🎤 Спросить ИИ</button>
-    <div class="status" id="aiStatus">Нажми и задай вопрос голосом.</div>
+    <div class="divider"></div>
+    <button id="btnAsk">Спросить голосом</button>
+    <div class="status" id="aiStatus">Помнит разговор и знает твоё имя.</div>
     <div class="manual">
       <input id="aiText" placeholder="Или напиши вопрос">
       <button id="btnAskText" class="btn-gray">Спросить</button>
@@ -215,15 +220,19 @@
     </details>
   </div>
 
-  <div class="section-title">Ручной ввод и журнал</div>
+  <div class="group-title">Вручную</div>
   <div class="card">
-    <div class="manual" style="margin-top:0">
-      <input id="manualText" placeholder="Отправить текст на очки">
-      <button id="btnSend" class="btn-tint">Отправить</button>
+    <div class="head">
+      <div class="icon"><svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h10M4 18h13"/></svg></div>
+      <div class="txt"><h2>Текст на линзу</h2><p>Отправить любое сообщение</p></div>
     </div>
-    <div id="log" style="margin-top:12px"></div>
+    <div class="manual">
+      <input id="manualText" placeholder="Сообщение">
+      <button id="btnSend" class="btn-soft">Отправить</button>
+    </div>
+    <div id="log"></div>
   </div>
-  <footer>HUD-Subs · ESP32-C3 · Bluetooth LE</footer>
+  <footer>DybysKoz · ESP32-C3 · Bluetooth LE</footer>
 </main>
 
 <script>
@@ -437,7 +446,7 @@ function startListening() {
   recognition.start();
   listening = true;
   $('btnMic').classList.add('on');
-  $('btnMic').textContent = '⏹ Остановить';
+  $('btnMic').textContent = 'Выключить'; $('btnMic').classList.add('on');
   $('micStatus').textContent = 'Слушаю (' + recognition.lang + ')…';
 }
 
@@ -445,7 +454,7 @@ function stopListening() {
   listening = false;
   if (recognition) recognition.stop();
   $('btnMic').classList.remove('on');
-  $('btnMic').textContent = '🎤 Начать слушать';
+  $('btnMic').textContent = 'Включить'; $('btnMic').classList.remove('on');
   $('micStatus').textContent = 'Микрофон выключен';
   $('interim').textContent = '';
 }
@@ -642,7 +651,7 @@ async function startAsk() {
 
   await releaseSubtitleMic();
 
-  $('btnAsk').textContent = '⏹ Готово (договорил)';
+  $('btnAsk').textContent = 'Готово — я договорил'; $('btnAsk').classList.add('on');
   $('aiStatus').textContent = 'Слушаю вопрос… говори громко и чётко';
   sendText('Слушаю...');
 
@@ -683,7 +692,7 @@ async function startAsk() {
   rec.onend = async () => {
     clearTimeout(timer);
     askRec = null;
-    $('btnAsk').textContent = '🎤 Спросить ИИ';
+    $('btnAsk').textContent = 'Спросить голосом'; $('btnAsk').classList.remove('on');
     $('interim').textContent = '';
     const question = (finalText + interimText).trim();
     if (!question) {
@@ -698,7 +707,7 @@ async function startAsk() {
   };
 
   try { rec.start(); }
-  catch (e) { askRec = null; asking = false; $('btnAsk').textContent = '🎤 Спросить ИИ'; $('aiStatus').textContent = 'Не удалось включить микрофон: ' + e.message; }
+  catch (e) { askRec = null; asking = false; $('btnAsk').textContent = 'Спросить голосом'; $('btnAsk').classList.remove('on'); $('aiStatus').textContent = 'Не удалось включить микрофон: ' + e.message; }
 }
 
 $('btnAsk').onclick = startAsk;
@@ -781,7 +790,7 @@ async function startSounds() {
     soundNode.connect(audioCtx.destination);
     soundOn = true;
     $('btnSounds').classList.add('on');
-    $('btnSounds').textContent = '⏹ Выключить распознавание звуков';
+    $('btnSounds').textContent = 'Выключить';
     $('soundStatus').textContent = 'Слушаю звуки вокруг…';
   } catch (e) {
     $('soundStatus').textContent = 'Не получилось: ' + e.message;
@@ -796,7 +805,7 @@ function stopSounds() {
   if (soundNode) { soundNode.disconnect(); soundNode = null; }
   if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
   if (audioCtx) { audioCtx.close(); audioCtx = null; }
-  $('btnSounds').textContent = '🔊 Включить распознавание звуков';
+  $('btnSounds').textContent = 'Включить';
   $('soundNow').textContent = '';
 }
 
