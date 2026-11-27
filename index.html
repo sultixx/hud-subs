@@ -4,6 +4,11 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>HUD-Subs — голос в текст</title>
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0f1115">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="mobile-web-app-capable" content="yes">
 <style>
   :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#8a90a0; --accent:#3ddc97; --warn:#ff6b6b; }
   * { box-sizing:border-box; }
@@ -39,6 +44,8 @@
   <div class="sub">Голос → текст → (перевод) → очки по Bluetooth</div>
 
   <div id="support" class="card warn" style="display:none"></div>
+
+  <button id="btnInstall" style="display:none;background:#6c8cff;color:#fff;margin-bottom:12px">📲 Установить приложение HUD-Subs</button>
 
   <button id="btnResume" style="display:none;background:var(--accent);color:#06140d;margin-bottom:12px">▶ Продолжить: подключить очки и включить всё как было</button>
   <div id="awakeNote" class="status" style="margin:-4px 0 12px"></div>
@@ -770,6 +777,20 @@ $('btnResume').onclick = resumeAll;
   const stillNeeded = (!rxChar && load('wasConnected') === '1') || load('subsOn') === '1' || load('soundsOn') === '1';
   if (stillNeeded) $('btnResume').style.display = 'block';   // микрофон браузер включает только после нажатия
 })();
+
+
+// =================== Установка как приложение ===================
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('btnInstall').style.display = 'block'; });
+$('btnInstall').onclick = async () => {
+  if (!installEvt) return;
+  installEvt.prompt();
+  await installEvt.userChoice;
+  installEvt = null;
+  $('btnInstall').style.display = 'none';
+};
+window.addEventListener('appinstalled', () => { $('btnInstall').style.display = 'none'; log('Приложение установлено'); });
 </script>
 </body>
 </html>
