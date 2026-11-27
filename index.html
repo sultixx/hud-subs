@@ -306,6 +306,7 @@ $('btnMic').onclick = () => { if (asking) return; listening ? stopListening() : 
 // =================== ИИ-помощник ===================
 const PAGE_CHARS = 100;      // ~5 строк по 21 символу на дисплее
 const PAGE_MS = 4000;        // сколько показывать каждую страницу ответа
+const GEMINI_FALLBACKS = ['gemini-flash-latest', 'gemini-flash-lite-latest', 'gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
 const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', claude: 'claude-haiku-5-5' };
 const SYSTEM_PROMPT =
   'Ты голосовой помощник в умных очках с крошечным экраном (5 строк по 21 символу). ' +
@@ -373,20 +374,47 @@ async function askAI(question) {
 
   let answer = '';
   if (provider === 'gemini') {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-    const r = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-        contents: history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
-        generationConfig: { maxOutputTokens: 300 }
-      })
+    // Если модель перегружена — повторяем и переключаемся на запасные
+    const candidates = [...new Set([model, ...GEMINI_FALLBACKS])];
+    const body = JSON.stringify({
+      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      contents: history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
+      generationConfig: { maxOutputTokens: 300 }
     });
-    const j = await r.json();
-    if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
-    const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
-    answer = parts ? parts.map(p => p.text || '').join('') : '';
+    let lastErr = null;
+    outer:
+    for (const m of candidates) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent`;
+        let r, j;
+        try {
+          r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key }, body });
+          j = await r.json();
+        } catch (e) { lastErr = e; break outer; }
+        if (r.ok) {
+          const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+          answer = parts ? parts.map(p => p.text || '').join('') : '';
+          if (m !== model) log('Ответила запасная модель: ' + m);
+          lastErr = null;
+          break outer;
+        }
+        const msg = (j.error && j.error.message) || ('HTTP ' + r.status);
+        lastErr = new Error(msg);
+        const busy = r.status === 503 || r.status === 500 || /overload|high demand|unavailable|try again/i.test(msg);
+        const missing = r.status === 404 || /not found|not supported/i.test(msg);
+        if (busy && attempt === 0) {
+          $('aiStatus').textContent = 'Модель ' + m + ' перегружена, пробую ещё раз…';
+          await new Promise(res => setTimeout(res, 1500));
+          continue;
+        }
+        if (busy || missing || r.status === 429) {
+          $('aiStatus').textContent = 'Переключаюсь на другую модель…';
+          continue outer;
+        }
+        break outer; // ключ неверный и т.п. — дальше пробовать бессмысленно
+      }
+    }
+    if (lastErr) { history.pop(); throw lastErr; }
   } else {
     const r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
@@ -402,7 +430,7 @@ async function askAI(question) {
       })
     });
     const j = await r.json();
-    if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    if (!r.ok) { history.pop(); throw new Error((j.error && j.error.message) || ('HTTP ' + r.status)); }
     answer = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
   }
 
