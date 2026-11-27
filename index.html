@@ -40,6 +40,9 @@
 
   <div id="support" class="card warn" style="display:none"></div>
 
+  <button id="btnResume" style="display:none;background:var(--accent);color:#06140d;margin-bottom:12px">▶ Продолжить: подключить очки и включить всё как было</button>
+  <div id="awakeNote" class="status" style="margin:-4px 0 12px"></div>
+
   <div class="card">
     <button id="btnConnect">Подключиться к очкам</button>
     <div class="status"><span id="bleDot" class="dot"></span><span id="bleStatus">Не подключено</span></div>
@@ -153,38 +156,85 @@ if (!SR) problems.push('Этот браузер не умеет распозна
 if (problems.length) { $('support').style.display = 'block'; $('support').innerHTML = problems.join('<br>'); }
 
 // ---- BLE ----
+let userDisconnect = false, reconnectTimer = null, reconnectTries = 0;
+
+async function attach(dev) {
+  device = dev;
+  device.removeEventListener('gattserverdisconnected', onDisconnected);
+  device.addEventListener('gattserverdisconnected', onDisconnected);
+  const server = await device.gatt.connect();
+  const service = await server.getPrimaryService(NUS_SERVICE);
+  rxChar = await service.getCharacteristic(NUS_RX);
+  reconnectTries = 0;
+  $('bleDot').classList.add('ok');
+  $('bleStatus').textContent = 'Подключено: ' + (device.name || DEVICE_NAME);
+  $('btnConnect').textContent = 'Отключиться';
+  store('wasConnected', '1');
+  log('Очки подключены');
+  keepAwake();
+  if (lastSentText) sendText(lastSentText);   // вернуть на экран последний текст
+}
+
 async function connect() {
   try {
+    userDisconnect = false;
     $('bleStatus').textContent = 'Поиск…';
-    device = await navigator.bluetooth.requestDevice({
+    const dev = await navigator.bluetooth.requestDevice({
       filters: [{ name: DEVICE_NAME }, { services: [NUS_SERVICE] }],
       optionalServices: [NUS_SERVICE]
     });
-    device.addEventListener('gattserverdisconnected', onDisconnected);
-    const server = await device.gatt.connect();
-    const service = await server.getPrimaryService(NUS_SERVICE);
-    rxChar = await service.getCharacteristic(NUS_RX);
-    $('bleDot').classList.add('ok');
-    $('bleStatus').textContent = 'Подключено: ' + (device.name || DEVICE_NAME);
-    $('btnConnect').textContent = 'Отключиться';
-    log('Очки подключены');
+    await attach(dev);
   } catch (e) {
     $('bleStatus').textContent = 'Ошибка: ' + e.message;
     log('BLE ошибка: ' + e.message);
   }
 }
 
+// После перезагрузки страницы: подключиться к уже разрешённым очкам без выбора из списка
+async function tryAutoConnect() {
+  if (!navigator.bluetooth || !navigator.bluetooth.getDevices) return false;
+  try {
+    const devs = await navigator.bluetooth.getDevices();
+    const dev = devs.find(d => d.name === DEVICE_NAME) || devs[0];
+    if (!dev) return false;
+    $('bleStatus').textContent = 'Переподключаюсь к очкам…';
+    await attach(dev);
+    return true;
+  } catch (e) {
+    log('Автоподключение не вышло: ' + e.message);
+    return false;
+  }
+}
+
 function onDisconnected() {
   rxChar = null;
   $('bleDot').classList.remove('ok');
-  $('bleStatus').textContent = 'Отключено';
   $('btnConnect').textContent = 'Подключиться к очкам';
-  log('Очки отключились');
+  if (userDisconnect || !device) {
+    $('bleStatus').textContent = 'Отключено';
+    log('Очки отключены');
+    return;
+  }
+  // Связь пропала сама — пробуем вернуть
+  reconnectTries++;
+  const delay = Math.min(1000 * reconnectTries, 5000);
+  $('bleStatus').textContent = `Связь пропала, переподключаюсь… (попытка ${reconnectTries})`;
+  log('Связь с очками пропала');
+  clearTimeout(reconnectTimer);
+  reconnectTimer = setTimeout(async () => {
+    if (userDisconnect || (device && device.gatt.connected)) return;
+    try { await attach(device); }
+    catch (e) { onDisconnected(); }
+  }, delay);
 }
 
 $('btnConnect').onclick = () => {
-  if (device && device.gatt.connected) device.gatt.disconnect();
-  else connect();
+  if (device && device.gatt.connected) {
+    userDisconnect = true;
+    clearTimeout(reconnectTimer);
+    store('wasConnected', '');
+    device.gatt.disconnect();
+  } else connect();
 };
 
 // Отправка: строка + '\n', кусками по 20 байт. Пока идёт отправка — держим только самый свежий текст.
@@ -205,6 +255,7 @@ function sendText(text, priority = false) {
     if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
   }
   $('preview').textContent = text;
+  if (!priority) lastSentText = text;
   if (!rxChar) return;
   if (sending) { pending = text; return; }
   doSend(text);
@@ -301,7 +352,11 @@ function stopListening() {
   $('interim').textContent = '';
 }
 
-$('btnMic').onclick = () => { if (asking) return; listening ? stopListening() : startListening(); };
+$('btnMic').onclick = () => {
+  if (asking) return;
+  if (listening) { store('subsOn', ''); stopListening(); }
+  else { store('subsOn', '1'); startListening(); keepAwake(); }
+};
 
 // =================== ИИ-помощник ===================
 const PAGE_CHARS = 100;      // ~5 строк по 21 символу на дисплее
@@ -314,7 +369,14 @@ const SYSTEM_PROMPT =
   'Без markdown, списков, эмодзи и кавычек-ёлочек. Отвечай на языке вопроса.';
 
 let asking = false, pageTimer = null;
-let history = []; // [{role:'user'|'assistant', text}]
+let history = []; // [{role:'user'|'assistant', text}] — сохраняется в браузере
+try { history = JSON.parse(localStorage.getItem('hud_history') || '[]'); } catch (_) { history = []; }
+function saveHistory() { try { localStorage.setItem('hud_history', JSON.stringify(history.slice(-20))); } catch (_) {} }
+function systemPrompt() {
+  const name = ($('myName').value.split(',')[0] || '').trim();
+  return SYSTEM_PROMPT + (name ? ` Пользователя зовут ${name}, обращайся к нему по имени, когда уместно.` : '') +
+    ' Пользователь носит HUD-очки с субтитрами; возможно, он плохо слышит.';
+}
 
 // Настройки сохраняются в браузере
 function store(k, v) { try { localStorage.setItem('hud_' + k, v); } catch (_) {} }
@@ -330,9 +392,9 @@ $('aiProvider').onchange = () => {
   $('aiModel').value = load('model_' + p);
   $('aiModel').placeholder = DEFAULT_MODEL[p];
 };
-$('aiKey').onchange   = () => store('key_' + $('aiProvider').value, $('aiKey').value.trim());
-$('aiModel').onchange = () => store('model_' + $('aiProvider').value, $('aiModel').value.trim());
-$('btnAiClear').onclick = () => { history = []; log('Разговор с ИИ очищен'); };
+$('aiKey').oninput    = () => store('key_' + $('aiProvider').value, $('aiKey').value.trim());
+$('aiModel').oninput  = () => store('model_' + $('aiProvider').value, $('aiModel').value.trim());
+$('btnAiClear').onclick = () => { history = []; saveHistory(); log('Разговор с ИИ очищен'); };
 
 // Делим ответ на страницы по словам
 function paginate(text) {
@@ -370,14 +432,14 @@ async function askAI(question) {
   if (!key) throw new Error('Нет API-ключа — открой «Настройки ИИ»');
 
   history.push({ role: 'user', text: question });
-  history = history.slice(-10); // помним последние 5 вопросов и ответов
+  history = history.slice(-20); // помним последние 10 вопросов и ответов
 
   let answer = '';
   if (provider === 'gemini') {
     // Если модель перегружена — повторяем и переключаемся на запасные
     const candidates = [...new Set([model, ...GEMINI_FALLBACKS])];
     const body = JSON.stringify({
-      systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+      systemInstruction: { parts: [{ text: systemPrompt() }] },
       contents: history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
       generationConfig: { maxOutputTokens: 300 }
     });
@@ -425,7 +487,7 @@ async function askAI(question) {
         'anthropic-dangerous-direct-browser-access': 'true'
       },
       body: JSON.stringify({
-        model, max_tokens: 300, system: SYSTEM_PROMPT,
+        model, max_tokens: 300, system: systemPrompt(),
         messages: history.map(m => ({ role: m.role, content: m.text }))
       })
     });
@@ -437,6 +499,7 @@ async function askAI(question) {
   answer = cleanAnswer(answer);
   if (!answer) { history.pop(); throw new Error('Пустой ответ'); }
   history.push({ role: 'assistant', text: answer });
+  saveHistory();
   return answer;
 }
 
@@ -533,6 +596,7 @@ async function startAsk() {
       await handleQuestion(question);
     }
     asking = false;
+    if (load('subsOn') === '1' && !listening) setTimeout(startListening, 300);
   };
 
   try { rec.start(); }
@@ -636,11 +700,14 @@ function stopSounds() {
   $('soundNow').textContent = '';
 }
 
-$('btnSounds').onclick = () => soundOn ? (stopSounds(), $('soundStatus').textContent = 'Выключено') : startSounds();
+$('btnSounds').onclick = () => {
+  if (soundOn) { store('soundsOn', ''); stopSounds(); $('soundStatus').textContent = 'Выключено'; }
+  else { store('soundsOn', '1'); startSounds(); keepAwake(); }
+};
 
 // =================== «Тебя зовут» ===================
 $('myName').value = load('names');
-$('myName').onchange = () => store('names', $('myName').value);
+$('myName').oninput = () => store('names', $('myName').value);
 let lastNameAlert = 0;
 
 function checkName(text) {
@@ -653,6 +720,56 @@ function checkName(text) {
   sendText('>> ТЕБЯ ЗОВУТ <<', true);
   log('Прозвучало имя: ' + hit);
 }
+
+
+// =================== Память настроек, экран не гаснет, восстановление ===================
+// Языки
+if (load('srcLang')) $('srcLang').value = load('srcLang');
+if (load('dstLang') !== '') $('dstLang').value = load('dstLang');
+$('srcLang').addEventListener('change', () => store('srcLang', $('srcLang').value));
+$('dstLang').addEventListener('change', () => store('dstLang', $('dstLang').value));
+
+// Экран телефона не гаснет, пока страница открыта (иначе Android обрывает микрофон и Bluetooth)
+let wakeLock = null;
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) { $('awakeNote').textContent = 'Этот браузер не умеет держать экран включённым — поставь в настройках телефона «Отключение экрана: 30 мин».'; return; }
+  try {
+    if (wakeLock && !wakeLock.released) return;
+    wakeLock = await navigator.wakeLock.request('screen');
+    $('awakeNote').textContent = '🔆 Экран не будет гаснуть, пока открыта эта страница';
+    wakeLock.addEventListener('release', () => { $('awakeNote').textContent = ''; });
+  } catch (e) { /* бывает, если вкладка не активна — повторим при возврате */ }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState !== 'visible') return;
+  if (rxChar || listening || soundOn) keepAwake();
+  // вернулись на страницу — восстановить всё, что отвалилось
+  if (device && !device.gatt.connected && !userDisconnect) onDisconnected();
+  if (load('subsOn') === '1' && !listening && !asking) startListening();
+});
+
+// После перезагрузки страницы
+async function resumeAll() {
+  $('btnResume').style.display = 'none';
+  if (!rxChar && load('wasConnected') === '1') {
+    const ok = await tryAutoConnect();
+    if (!ok) await connect();            // покажет список устройств — выбери HUD-Subs
+  }
+  if (load('subsOn') === '1' && !listening) startListening();
+  if (load('soundsOn') === '1' && !soundOn) startSounds();
+  keepAwake();
+}
+$('btnResume').onclick = resumeAll;
+
+(async () => {
+  const needsResume = load('wasConnected') === '1' || load('subsOn') === '1' || load('soundsOn') === '1';
+  if (!needsResume) return;
+  // Пытаемся тихо подключиться к очкам сами
+  if (load('wasConnected') === '1') await tryAutoConnect();
+  const stillNeeded = (!rxChar && load('wasConnected') === '1') || load('subsOn') === '1' || load('soundsOn') === '1';
+  if (stillNeeded) $('btnResume').style.display = 'block';   // микрофон браузер включает только после нажатия
+})();
 </script>
 </body>
 </html>
