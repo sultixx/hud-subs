@@ -1,0 +1,630 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>HUD-Subs — голос в текст</title>
+<style>
+  :root { --bg:#0f1115; --card:#181b22; --line:#2a2f3a; --text:#e8eaf0; --muted:#8a90a0; --accent:#3ddc97; --warn:#ff6b6b; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--text); }
+  main { max-width:560px; margin:0 auto; padding:20px 16px 40px; }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); font-size:13px; margin-bottom:18px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:14px; margin-bottom:12px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:4px; }
+  select { width:100%; padding:10px; border-radius:10px; border:1px solid var(--line); background:#11141a; color:var(--text); font-size:15px; }
+  .col { flex:1; min-width:140px; }
+  button { border:0; border-radius:12px; padding:14px 16px; font-size:16px; font-weight:600; cursor:pointer; width:100%; }
+  button:disabled { opacity:.4; cursor:not-allowed; }
+  #btnConnect { background:#2b3245; color:var(--text); }
+  #btnMic { background:var(--accent); color:#06140d; margin-top:10px; }
+  #btnMic.on { background:var(--warn); color:#fff; }
+  .status { font-size:13px; color:var(--muted); margin-top:8px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; background:#555; margin-right:6px; vertical-align:middle; }
+  .dot.ok { background:var(--accent); }
+  #preview { font-family:ui-monospace,Consolas,monospace; background:#000; color:#9fe8ff; border-radius:10px; padding:10px; min-height:80px; font-size:14px; line-height:1.35; white-space:pre-wrap; word-break:break-word; }
+  #interim { color:var(--muted); font-size:14px; min-height:20px; margin-top:8px; }
+  #log { font-size:12px; color:var(--muted); max-height:140px; overflow:auto; margin-top:6px; }
+  .manual { display:flex; gap:8px; margin-top:8px; }
+  .manual input { flex:1; padding:10px; border-radius:10px; border:1px solid var(--line); background:#11141a; color:var(--text); font-size:15px; }
+  .manual button { width:auto; padding:10px 14px; background:#2b3245; color:var(--text); font-size:14px; }
+  .warn { color:var(--warn); font-size:13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>HUD-Subs</h1>
+  <div class="sub">Голос → текст → (перевод) → очки по Bluetooth</div>
+
+  <div id="support" class="card warn" style="display:none"></div>
+
+  <div class="card">
+    <button id="btnConnect">Подключиться к очкам</button>
+    <div class="status"><span id="bleDot" class="dot"></span><span id="bleStatus">Не подключено</span></div>
+  </div>
+
+  <div class="card">
+    <div class="row">
+      <div class="col">
+        <label for="srcLang">Язык речи</label>
+        <select id="srcLang">
+          <option value="ru-RU">Русский</option>
+          <option value="kk-KZ">Қазақша</option>
+          <option value="en-US">English</option>
+          <option value="tr-TR">Türkçe</option>
+          <option value="zh-CN">中文</option>
+        </select>
+      </div>
+      <div class="col">
+        <label for="dstLang">Перевод на</label>
+        <select id="dstLang">
+          <option value="">Без перевода</option>
+          <option value="ru">Русский</option>
+          <option value="en">English</option>
+          <option value="kk">Қазақша</option>
+        </select>
+      </div>
+    </div>
+    <button id="btnMic">🎤 Начать слушать</button>
+    <div class="status" id="micStatus">Микрофон выключен</div>
+  </div>
+
+  <div class="card">
+    <label>🔔 Важные звуки и имя</label>
+    <button id="btnSounds" style="background:#ffb347;color:#1a1000">🔊 Включить распознавание звуков</button>
+    <div class="status" id="soundStatus">Сигнал машины, сирена, тревога, звонок в дверь, стук, плач ребёнка, лай собаки</div>
+    <div class="status" id="soundNow" style="font-family:ui-monospace,Consolas,monospace"></div>
+    <label for="myName" style="margin-top:10px">Твоё имя (можно несколько вариантов через запятую)</label>
+    <div class="manual" style="margin-top:0">
+      <input id="myName" placeholder="Например: Айдос, Айдосик, Aidos">
+    </div>
+    <div class="status">Когда имя прозвучит в субтитрах — на очках появится «ТЕБЯ ЗОВУТ». Работает, пока включены субтитры.</div>
+  </div>
+
+  <div class="card">
+    <label>🤖 ИИ-помощник</label>
+    <button id="btnAsk" style="background:#6c8cff;color:#fff">🎤 Спросить ИИ</button>
+    <div class="status" id="aiStatus">Нажми и задай вопрос голосом. Ответ появится на очках.</div>
+    <div class="manual">
+      <input id="aiText" placeholder="Или напиши вопрос текстом">
+      <button id="btnAskText">Спросить</button>
+    </div>
+    <details style="margin-top:10px">
+      <summary style="cursor:pointer;color:var(--muted);font-size:13px">Настройки ИИ</summary>
+      <div style="margin-top:8px">
+        <label for="aiProvider">Нейросеть</label>
+        <select id="aiProvider">
+          <option value="gemini">Google Gemini (есть бесплатный ключ)</option>
+          <option value="claude">Anthropic Claude (платный ключ)</option>
+        </select>
+        <label for="aiKey" style="margin-top:8px">API-ключ (хранится только в этом браузере)</label>
+        <div class="manual" style="margin-top:0">
+          <input id="aiKey" type="password" placeholder="Вставь ключ">
+        </div>
+        <label for="aiModel" style="margin-top:8px">Модель</label>
+        <div class="manual" style="margin-top:0">
+          <input id="aiModel" placeholder="gemini-flash-latest">
+        </div>
+        <div class="status">Ключ Gemini: aistudio.google.com → Get API key. Ключ Claude: console.anthropic.com.</div>
+        <button id="btnAiClear" style="background:#2b3245;color:var(--text);margin-top:8px;font-size:14px;padding:10px">Забыть разговор</button>
+      </div>
+    </details>
+  </div>
+
+  <div class="card">
+    <label>Что ушло на очки</label>
+    <div id="preview">—</div>
+    <div id="interim"></div>
+    <div class="manual">
+      <input id="manualText" placeholder="Отправить текст вручную">
+      <button id="btnSend">Отправить</button>
+    </div>
+    <div id="log"></div>
+  </div>
+</main>
+
+<script>
+// ---- Nordic UART Service (как в прошивке) ----
+const NUS_SERVICE = '6e400001-b5a3-f393-e0a9-e50e24dcca9e';
+const NUS_RX      = '6e400002-b5a3-f393-e0a9-e50e24dcca9e';
+const DEVICE_NAME = 'HUD-Subs';
+const CHUNK = 20;          // безопасный размер пакета BLE
+const MAX_CHARS = 200;     // прошивка держит до 512 байт
+const INTERIM_MS = 350;    // как часто слать промежуточный текст
+
+const $ = id => document.getElementById(id);
+let device = null, rxChar = null;
+let sending = false, pending = null;
+let recognition = null, listening = false;
+let lastInterimSent = 0, lastSentText = '';
+
+function log(msg) {
+  const t = new Date().toLocaleTimeString();
+  $('log').insertAdjacentHTML('afterbegin', `<div>${t} — ${msg.replace(/</g,'&lt;')}</div>`);
+}
+
+// ---- Проверка поддержки ----
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+const problems = [];
+if (!navigator.bluetooth) problems.push('Этот браузер не поддерживает Web Bluetooth. Открой страницу в Google Chrome (компьютер или Android). На iPhone — браузер Bluefy.');
+if (!SR) problems.push('Этот браузер не умеет распознавать речь. Нужен Google Chrome.');
+if (problems.length) { $('support').style.display = 'block'; $('support').innerHTML = problems.join('<br>'); }
+
+// ---- BLE ----
+async function connect() {
+  try {
+    $('bleStatus').textContent = 'Поиск…';
+    device = await navigator.bluetooth.requestDevice({
+      filters: [{ name: DEVICE_NAME }, { services: [NUS_SERVICE] }],
+      optionalServices: [NUS_SERVICE]
+    });
+    device.addEventListener('gattserverdisconnected', onDisconnected);
+    const server = await device.gatt.connect();
+    const service = await server.getPrimaryService(NUS_SERVICE);
+    rxChar = await service.getCharacteristic(NUS_RX);
+    $('bleDot').classList.add('ok');
+    $('bleStatus').textContent = 'Подключено: ' + (device.name || DEVICE_NAME);
+    $('btnConnect').textContent = 'Отключиться';
+    log('Очки подключены');
+  } catch (e) {
+    $('bleStatus').textContent = 'Ошибка: ' + e.message;
+    log('BLE ошибка: ' + e.message);
+  }
+}
+
+function onDisconnected() {
+  rxChar = null;
+  $('bleDot').classList.remove('ok');
+  $('bleStatus').textContent = 'Отключено';
+  $('btnConnect').textContent = 'Подключиться к очкам';
+  log('Очки отключились');
+}
+
+$('btnConnect').onclick = () => {
+  if (device && device.gatt.connected) device.gatt.disconnect();
+  else connect();
+};
+
+// Отправка: строка + '\n', кусками по 20 байт. Пока идёт отправка — держим только самый свежий текст.
+let alertUntil = 0, afterAlert = null;
+const ALERT_MS = 3000;   // сколько держать предупреждение на экране
+
+// priority=true — предупреждение: показывается сразу и не перебивается субтитрами 3 секунды
+function sendText(text, priority = false) {
+  text = text.trim();
+  if (!text) return;
+  if (text.length > MAX_CHARS) text = '…' + text.slice(-MAX_CHARS);
+  if (!priority && Date.now() < alertUntil) { afterAlert = text; return; }
+  if (priority) {
+    alertUntil = Date.now() + ALERT_MS;
+    setTimeout(() => {
+      if (Date.now() >= alertUntil && afterAlert) { const t = afterAlert; afterAlert = null; sendText(t); }
+    }, ALERT_MS + 50);
+    if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+  }
+  $('preview').textContent = text;
+  if (!rxChar) return;
+  if (sending) { pending = text; return; }
+  doSend(text);
+}
+
+async function doSend(text) {
+  sending = true;
+  try {
+    const bytes = new TextEncoder().encode(text + '\n');
+    for (let i = 0; i < bytes.length; i += CHUNK) {
+      const part = bytes.slice(i, i + CHUNK);
+      if (rxChar.writeValueWithResponse) await rxChar.writeValueWithResponse(part);
+      else await rxChar.writeValue(part);
+    }
+    lastSentText = text;
+  } catch (e) {
+    log('Ошибка отправки: ' + e.message);
+  }
+  sending = false;
+  if (pending) { const p = pending; pending = null; doSend(p); }
+}
+
+$('btnSend').onclick = () => { sendText($('manualText').value); $('manualText').value = ''; };
+$('manualText').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnSend').click(); });
+
+// ---- Перевод (MyMemory, бесплатно, без ключа, ~5000 символов/день) ----
+async function translate(text, src, dst) {
+  if (!dst || src.startsWith(dst)) return text;
+  const pair = src.split('-')[0] + '|' + dst;
+  const url = 'https://api.mymemory.translated.net/get?q=' + encodeURIComponent(text) + '&langpair=' + pair;
+  try {
+    const r = await fetch(url);
+    const j = await r.json();
+    const t = j && j.responseData && j.responseData.translatedText;
+    if (t && j.responseStatus == 200) return t;
+    log('Перевод не удался: ' + (j.responseDetails || j.responseStatus));
+  } catch (e) {
+    log('Перевод: нет связи (' + e.message + ')');
+  }
+  return text; // если перевод не вышел — шлём оригинал
+}
+
+// ---- Распознавание речи ----
+function startListening() {
+  if (!SR) return;
+  recognition = new SR();
+  recognition.lang = $('srcLang').value;
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  recognition.onresult = async (ev) => {
+    let interim = '', finals = [];
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) finals.push(r[0].transcript);
+      else interim += r[0].transcript;
+    }
+    $('interim').textContent = interim;
+    checkName(interim + ' ' + finals.join(' '));
+
+    const dst = $('dstLang').value;
+    // Без перевода — показываем речь «вживую», пока человек говорит
+    if (!dst && interim && Date.now() - lastInterimSent > INTERIM_MS) {
+      lastInterimSent = Date.now();
+      sendText(interim);
+    }
+    for (const f of finals) {
+      const out = await translate(f.trim(), recognition.lang, dst);
+      sendText(out);
+      log((dst ? '[' + dst + '] ' : '') + out);
+    }
+  };
+
+  recognition.onerror = (e) => {
+    $('micStatus').textContent = 'Ошибка микрофона: ' + e.error;
+    if (e.error === 'not-allowed' || e.error === 'service-not-allowed') stopListening();
+  };
+  // Chrome сам останавливает распознавание через какое-то время — перезапускаем
+  recognition.onend = () => { if (listening) { try { recognition.start(); } catch (_) {} } };
+
+  recognition.start();
+  listening = true;
+  $('btnMic').classList.add('on');
+  $('btnMic').textContent = '⏹ Остановить';
+  $('micStatus').textContent = 'Слушаю (' + recognition.lang + ')…';
+}
+
+function stopListening() {
+  listening = false;
+  if (recognition) recognition.stop();
+  $('btnMic').classList.remove('on');
+  $('btnMic').textContent = '🎤 Начать слушать';
+  $('micStatus').textContent = 'Микрофон выключен';
+  $('interim').textContent = '';
+}
+
+$('btnMic').onclick = () => { if (asking) return; listening ? stopListening() : startListening(); };
+
+// =================== ИИ-помощник ===================
+const PAGE_CHARS = 100;      // ~5 строк по 21 символу на дисплее
+const PAGE_MS = 4000;        // сколько показывать каждую страницу ответа
+const DEFAULT_MODEL = { gemini: 'gemini-flash-latest', claude: 'claude-haiku-5-5' };
+const SYSTEM_PROMPT =
+  'Ты голосовой помощник в умных очках с крошечным экраном (5 строк по 21 символу). ' +
+  'Отвечай очень коротко: максимум 2 предложения, до 200 символов. ' +
+  'Без markdown, списков, эмодзи и кавычек-ёлочек. Отвечай на языке вопроса.';
+
+let asking = false, pageTimer = null;
+let history = []; // [{role:'user'|'assistant', text}]
+
+// Настройки сохраняются в браузере
+function store(k, v) { try { localStorage.setItem('hud_' + k, v); } catch (_) {} }
+function load(k)     { try { return localStorage.getItem('hud_' + k) || ''; } catch (_) { return ''; } }
+$('aiProvider').value = load('provider') || 'gemini';
+$('aiKey').value = load('key_' + $('aiProvider').value);
+$('aiModel').value = load('model_' + $('aiProvider').value);
+$('aiModel').placeholder = DEFAULT_MODEL[$('aiProvider').value];
+$('aiProvider').onchange = () => {
+  const p = $('aiProvider').value;
+  store('provider', p);
+  $('aiKey').value = load('key_' + p);
+  $('aiModel').value = load('model_' + p);
+  $('aiModel').placeholder = DEFAULT_MODEL[p];
+};
+$('aiKey').onchange   = () => store('key_' + $('aiProvider').value, $('aiKey').value.trim());
+$('aiModel').onchange = () => store('model_' + $('aiProvider').value, $('aiModel').value.trim());
+$('btnAiClear').onclick = () => { history = []; log('Разговор с ИИ очищен'); };
+
+// Делим ответ на страницы по словам
+function paginate(text) {
+  const words = text.replace(/\s+/g, ' ').trim().split(' ');
+  const pages = []; let cur = '';
+  for (const w of words) {
+    if ((cur + ' ' + w).trim().length > PAGE_CHARS && cur) { pages.push(cur); cur = w; }
+    else cur = (cur + ' ' + w).trim();
+  }
+  if (cur) pages.push(cur);
+  return pages;
+}
+
+function showPages(text) {
+  clearTimeout(pageTimer);
+  const pages = paginate(text);
+  let i = 0;
+  const next = () => {
+    const suffix = pages.length > 1 ? ` (${i + 1}/${pages.length})` : '';
+    sendText(pages[i] + suffix);
+    i++;
+    if (i < pages.length) pageTimer = setTimeout(next, PAGE_MS);
+  };
+  if (pages.length) next();
+}
+
+function cleanAnswer(t) {
+  return t.replace(/[*_#`>]/g, '').replace(/\s+/g, ' ').trim();
+}
+
+async function askAI(question) {
+  const provider = $('aiProvider').value;
+  const key = $('aiKey').value.trim();
+  const model = $('aiModel').value.trim() || DEFAULT_MODEL[provider];
+  if (!key) throw new Error('Нет API-ключа — открой «Настройки ИИ»');
+
+  history.push({ role: 'user', text: question });
+  history = history.slice(-10); // помним последние 5 вопросов и ответов
+
+  let answer = '';
+  if (provider === 'gemini') {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const r = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+        contents: history.map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.text }] })),
+        generationConfig: { maxOutputTokens: 300 }
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    const parts = j.candidates && j.candidates[0] && j.candidates[0].content && j.candidates[0].content.parts;
+    answer = parts ? parts.map(p => p.text || '').join('') : '';
+  } else {
+    const r = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-api-key': key,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify({
+        model, max_tokens: 300, system: SYSTEM_PROMPT,
+        messages: history.map(m => ({ role: m.role, content: m.text }))
+      })
+    });
+    const j = await r.json();
+    if (!r.ok) throw new Error((j.error && j.error.message) || ('HTTP ' + r.status));
+    answer = (j.content || []).filter(b => b.type === 'text').map(b => b.text).join('');
+  }
+
+  answer = cleanAnswer(answer);
+  if (!answer) { history.pop(); throw new Error('Пустой ответ'); }
+  history.push({ role: 'assistant', text: answer });
+  return answer;
+}
+
+// Вопрос к ИИ (голосом или текстом)
+async function handleQuestion(question) {
+  log('Вопрос: ' + question);
+  $('aiStatus').textContent = 'Думаю…';
+  sendText('? ' + question);
+  try {
+    const answer = await askAI(question);
+    log('ИИ: ' + answer);
+    $('aiStatus').textContent = 'Ответ: ' + answer;
+    showPages(answer);
+  } catch (e) {
+    $('aiStatus').textContent = 'Ошибка ИИ: ' + e.message;
+    log('Ошибка ИИ: ' + e.message);
+    sendText('Ошибка ИИ');
+  }
+}
+
+let askRec = null;
+const SILENCE_MS = 2000;   // пауза после речи = вопрос закончен
+const NOTHING_MS = 10000;  // если вообще ничего не сказали
+
+// Ждём, пока субтитровое распознавание полностью отпустит микрофон
+function releaseSubtitleMic() {
+  return new Promise(resolve => {
+    if (!listening || !recognition) return resolve();
+    const r = recognition;
+    stopListening();
+    const done = () => resolve();
+    r.addEventListener('end', done, { once: true });
+    setTimeout(done, 1500);
+  });
+}
+
+async function startAsk() {
+  if (!SR) return;
+  if (askRec) { askRec.stop(); return; }   // повторное нажатие = «я договорил»
+  if (asking) return;
+  asking = true;
+
+  await releaseSubtitleMic();
+
+  $('btnAsk').textContent = '⏹ Готово (договорил)';
+  $('aiStatus').textContent = 'Слушаю вопрос… говори громко и чётко';
+  sendText('Слушаю...');
+
+  const rec = new SR();
+  askRec = rec;
+  rec.lang = $('srcLang').value;
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.maxAlternatives = 1;
+  let finalText = '', interimText = '', timer = null, heardSomething = false;
+
+  const arm = (ms) => { clearTimeout(timer); timer = setTimeout(() => rec.stop(), ms); };
+  arm(NOTHING_MS);
+
+  rec.onresult = (ev) => {
+    interimText = '';
+    for (let i = ev.resultIndex; i < ev.results.length; i++) {
+      const r = ev.results[i];
+      if (r.isFinal) finalText += r[0].transcript + ' ';
+      else interimText += r[0].transcript;
+    }
+    heardSomething = true;
+    const shown = (finalText + interimText).trim();
+    $('interim').textContent = shown;
+    if (shown) sendText(shown);
+    arm(SILENCE_MS);
+  };
+  rec.onerror = (e) => {
+    const msg = {
+      'no-speech': 'Микрофон не услышал речь',
+      'audio-capture': 'Микрофон не найден — проверь, что он подключён и выбран в Windows',
+      'not-allowed': 'Нет доступа к микрофону — разреши его в адресной строке (значок 🔒)',
+      'network': 'Нет интернета — распознавание речи работает через Google'
+    }[e.error] || ('Ошибка микрофона: ' + e.error);
+    $('aiStatus').textContent = msg;
+    log(msg);
+  };
+  rec.onend = async () => {
+    clearTimeout(timer);
+    askRec = null;
+    $('btnAsk').textContent = '🎤 Спросить ИИ';
+    $('interim').textContent = '';
+    const question = (finalText + interimText).trim();
+    if (!question) {
+      if (!heardSomething && !/Ошибка|Нет|не найден/.test($('aiStatus').textContent))
+        $('aiStatus').textContent = 'Не расслышал. Проверь микрофон и язык речи, или напиши вопрос текстом';
+      sendText('Не расслышал');
+    } else {
+      await handleQuestion(question);
+    }
+    asking = false;
+  };
+
+  try { rec.start(); }
+  catch (e) { askRec = null; asking = false; $('btnAsk').textContent = '🎤 Спросить ИИ'; $('aiStatus').textContent = 'Не удалось включить микрофон: ' + e.message; }
+}
+
+$('btnAsk').onclick = startAsk;
+
+$('btnAskText').onclick = async () => {
+  const q = $('aiText').value.trim();
+  if (!q || asking) return;
+  $('aiText').value = '';
+  asking = true;
+  await handleQuestion(q);
+  asking = false;
+};
+$('aiText').addEventListener('keydown', e => { if (e.key === 'Enter') $('btnAskText').click(); });
+$('srcLang').onchange = () => { if (listening) { stopListening(); startListening(); } };
+
+
+// =================== Важные звуки (YAMNet в браузере) ===================
+const MP_VER = '0.10.0';
+const MP_URL = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@${MP_VER}`;
+const YAMNET = 'https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite';
+const SOUND_THRESHOLD = 0.35;   // уверенность модели (0..1). Много ложных — подними, пропускает — опусти
+const SOUND_COOLDOWN = 6000;    // одно и то же предупреждение не чаще, чем раз в 6 с
+
+// Названия классов AudioSet (как их выдаёт YAMNet) -> текст на очках
+const SOUND_ALERTS = [
+  { match: ['Vehicle horn, car horn, honking', 'Car alarm', 'Air horn, truck horn', 'Train horn', 'Bicycle bell'], text: '!! СИГНАЛ МАШИНЫ !!' },
+  { match: ['Siren', 'Civil defense siren', 'Police car (siren)', 'Ambulance (siren)', 'Fire engine, fire truck (siren)', 'Emergency vehicle'], text: '!! СИРЕНА !!' },
+  { match: ['Fire alarm', 'Smoke detector, smoke alarm', 'Alarm', 'Buzzer', 'Alarm clock'], text: '!! ТРЕВОГА / БУДИЛЬНИК !!' },
+  { match: ['Doorbell', 'Ding-dong'], text: '>> ЗВОНОК В ДВЕРЬ <<' },
+  { match: ['Knock'], text: '>> СТУК В ДВЕРЬ <<' },
+  { match: ['Telephone bell ringing', 'Ringtone', 'Telephone'], text: '>> ЗВОНИТ ТЕЛЕФОН <<' },
+  { match: ['Baby cry, infant cry', 'Crying, sobbing'], text: '>> ПЛАЧ РЕБЁНКА <<' },
+  { match: ['Screaming', 'Shout', 'Yell'], text: '!! КРИК !!' },
+  { match: ['Glass', 'Shatter', 'Smash, crash'], text: '!! РАЗБИЛОСЬ СТЕКЛО !!' },
+  { match: ['Bark', 'Dog'], text: '>> ЛАЕТ СОБАКА <<' },
+];
+const lastAlert = {};
+
+let classifier = null, audioCtx = null, micStream = null, soundOn = false, soundNode = null;
+
+async function startSounds() {
+  try {
+    $('soundStatus').textContent = 'Загружаю модель звуков (один раз, ~4 МБ)…';
+    if (!classifier) {
+      const { AudioClassifier, FilesetResolver } = await import(MP_URL);
+      const fileset = await FilesetResolver.forAudioTasks(MP_URL + '/wasm');
+      classifier = await AudioClassifier.createFromOptions(fileset, {
+        baseOptions: { modelAssetPath: YAMNET },
+        maxResults: 5,
+        scoreThreshold: 0.1
+      });
+    }
+    micStream = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true }
+    });
+    audioCtx = new AudioContext();
+    const src = audioCtx.createMediaStreamSource(micStream);
+    // ~0.5–1 с звука за раз — оптимально для YAMNet
+    soundNode = audioCtx.createScriptProcessor(16384, 1, 1);
+    soundNode.onaudioprocess = (e) => {
+      if (!soundOn) return;
+      const data = e.inputBuffer.getChannelData(0);
+      let res;
+      try { res = classifier.classify(data, audioCtx.sampleRate); } catch (_) { return; }
+      const cats = (res && res[0] && res[0].classifications[0].categories) || [];
+      $('soundNow').textContent = cats.slice(0, 3).map(c => `${c.categoryName} ${(c.score * 100) | 0}%`).join(' · ');
+      for (const c of cats) {
+        if (c.score < SOUND_THRESHOLD) continue;
+        const a = SOUND_ALERTS.find(x => x.match.includes(c.categoryName));
+        if (!a) continue;
+        const now = Date.now();
+        if (now - (lastAlert[a.text] || 0) < SOUND_COOLDOWN) continue;
+        lastAlert[a.text] = now;
+        sendText(a.text, true);
+        log('Звук: ' + c.categoryName + ' (' + ((c.score * 100) | 0) + '%)');
+        break;
+      }
+    };
+    src.connect(soundNode);
+    soundNode.connect(audioCtx.destination);
+    soundOn = true;
+    $('btnSounds').textContent = '⏹ Выключить распознавание звуков';
+    $('soundStatus').textContent = 'Слушаю звуки вокруг…';
+  } catch (e) {
+    $('soundStatus').textContent = 'Не получилось: ' + e.message;
+    log('Звуки: ' + e.message);
+    stopSounds();
+  }
+}
+
+function stopSounds() {
+  soundOn = false;
+  if (soundNode) { soundNode.disconnect(); soundNode = null; }
+  if (micStream) { micStream.getTracks().forEach(t => t.stop()); micStream = null; }
+  if (audioCtx) { audioCtx.close(); audioCtx = null; }
+  $('btnSounds').textContent = '🔊 Включить распознавание звуков';
+  $('soundNow').textContent = '';
+}
+
+$('btnSounds').onclick = () => soundOn ? (stopSounds(), $('soundStatus').textContent = 'Выключено') : startSounds();
+
+// =================== «Тебя зовут» ===================
+$('myName').value = load('names');
+$('myName').onchange = () => store('names', $('myName').value);
+let lastNameAlert = 0;
+
+function checkName(text) {
+  const names = $('myName').value.split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+  if (!names.length || !text) return;
+  const t = ' ' + text.toLowerCase().replace(/[.,!?;:«»"()]/g, ' ') + ' ';
+  const hit = names.find(n => t.includes(' ' + n));
+  if (!hit || Date.now() - lastNameAlert < 5000) return;
+  lastNameAlert = Date.now();
+  sendText('>> ТЕБЯ ЗОВУТ <<', true);
+  log('Прозвучало имя: ' + hit);
+}
+</script>
+</body>
+</html>
